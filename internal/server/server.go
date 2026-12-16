@@ -89,24 +89,23 @@ func New(cfg Config, st *store.Store, k *kv.KV, reg *script.Registry, runner *sc
 		throttle: newLoginThrottle(), admin: os.Getenv("BKN_ADMIN_TOKEN"),
 	}
 
-	if !IsLoopback(cfg.Host) {
-		// Off-loopback the box is reachable by others, so neither the data
-		// routes nor the shutdown button may be left open.
-		if s.admin == "" {
-			return nil, errors.New("refusing to bind " + cfg.Host + " without BKN_ADMIN_TOKEN set")
-		}
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			return nil, err
-		}
-		s.token = hex.EncodeToString(buf)
-		p := TokenPath()
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(p, []byte(s.token), 0o600); err != nil {
-			return nil, err
-		}
+	if !IsLoopback(cfg.Host) && s.admin == "" {
+		return nil, errors.New("refusing to bind " + cfg.Host + " without BKN_ADMIN_TOKEN set")
+	}
+	// cli-daemon-spec §3: shutdown is always token-protected, loopback or
+	// not. Fail closed: if the token cannot be stored for `daemon stop` to
+	// read, refuse to start rather than serve an unprotected shutdown.
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, err
+	}
+	s.token = hex.EncodeToString(buf)
+	p := TokenPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(p, []byte(s.token), 0o600); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -264,8 +263,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
-	if s.token != "" && subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(s.token)) != 1 {
-		writeErr(w, http.StatusForbidden, "not_authenticated", "shutdown requires a bearer token off loopback")
+	if s.token == "" || subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(s.token)) != 1 {
+		writeErr(w, http.StatusForbidden, "not_authenticated", "shutdown requires the daemon token (Authorization: Bearer)")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stopping": true})
@@ -694,7 +693,7 @@ func (s *Server) ListenAndServe() error {
 			"set BKN_ADMIN_TOKEN before putting this behind one.\n")
 	}
 	if s.token != "" {
-		fmt.Fprintf(os.Stderr, "[serve] off-loopback bind: shutdown token at %s\n", TokenPath())
+		fmt.Fprintf(os.Stderr, "[serve] shutdown token at %s\n", TokenPath())
 	}
 	// The scheduler lives for as long as the listener does. Cron jobs fire
 	// only while a daemon is running; `bkn cron tick` covers the case where

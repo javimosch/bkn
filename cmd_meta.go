@@ -148,6 +148,7 @@ func helpJSON() map[string]any {
 		},
 		"exit_codes": map[string]string{
 			"0":   "success",
+			"3":   "daemon stopped (bkn daemon status only; JSON still on stdout)",
 			"5":   "update available (bkn update --check only)",
 			"80":  "invalid arguments",
 			"82":  "validation error",

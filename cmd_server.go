@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/javimosch/bkn/internal/cron"
@@ -14,6 +16,7 @@ import (
 	"github.com/javimosch/bkn/internal/script"
 	"github.com/javimosch/bkn/internal/server"
 	"github.com/javimosch/bkn/internal/store"
+	"github.com/javimosch/bkn/internal/update"
 )
 
 // bindFlags wires --host/--port with env fallbacks, flags winning.
@@ -88,14 +91,31 @@ func cmdDaemon(args []string) {
 
 	case "stop":
 		stopped, err := daemon.Stop(*host, *port)
-		if err != nil {
+		switch {
+		case errors.Is(err, daemon.ErrUnmanaged):
+			out.Fail(out.InternalError, "daemon_unmanaged", err.Error(),
+				"stop it the way it was started (SIGTERM the serve process)")
+		case errors.Is(err, daemon.ErrHung):
+			out.Fail(out.InternalError, "daemon_hung", err.Error(),
+				"inspect or kill the process recorded in "+filepath.Join(update.Home(), "daemon-<port>.json"))
+		case err != nil:
 			out.Fail(out.ConnectionError, "shutdown_failed", err.Error())
 		}
 		// Idempotent: stopping an already-stopped daemon is a success.
-		out.Data(map[string]any{"stopped": stopped, "was_running": stopped})
+		// "daemon" is the cli-daemon-spec §4 field; stopped/was_running stay
+		// for compatibility.
+		out.Data(map[string]any{"daemon": "stopped", "stopped": stopped, "was_running": stopped})
 
 	case "status":
-		out.Data(map[string]any{"daemon": daemon.Probe(*host, *port)})
+		st := daemon.Probe(*host, *port)
+		state := "stopped"
+		if st.Running {
+			state = "running"
+		}
+		out.Data(map[string]any{"daemon": st, "state": state})
+		if !st.Running {
+			os.Exit(3) // cli-daemon-spec §4: stopped is exit 3, still JSON on stdout
+		}
 
 	default:
 		out.Fail(out.InvalidArguments, "unknown_command", "unknown daemon subcommand "+sub)

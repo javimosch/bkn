@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,9 +13,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/javimosch/bkn/internal/server"
+	"github.com/javimosch/bkn/internal/update"
 )
 
 // Status is what a health probe learned about a daemon.
@@ -99,6 +102,9 @@ func Start(host string, port int) (Status, error) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if st := Probe(host, port); st.Running {
+			if err := writeRecord(st); err != nil {
+				return st, err
+			}
 			return st, nil
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -107,23 +113,73 @@ func Start(host string, port int) (Status, error) {
 		fmt.Errorf("daemon did not become healthy within 5s; see %s", logPath)
 }
 
-// Stop asks a running daemon to exit. Stopping a stopped daemon is a success.
+// ErrUnmanaged means a server answers on the port but `daemon start` did not
+// launch it, so `daemon stop` refuses to touch it.
+var ErrUnmanaged = errors.New("a bkn server is listening but was not started by `bkn daemon start`; refusing to stop it")
+
+// ErrHung means the managed daemon process is alive but not answering health.
+var ErrHung = errors.New("daemon process is alive but not answering health; record kept")
+
+// record is the proof that `daemon start` launched the process on a port.
+type record struct {
+	PID  int    `json:"pid"`
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
+func recordPath(port int) string {
+	return filepath.Join(update.Home(), "daemon-"+strconv.Itoa(port)+".json")
+}
+
+func writeRecord(st Status) error {
+	if err := os.MkdirAll(filepath.Dir(recordPath(st.Port)), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(record{PID: st.PID, Host: st.Host, Port: st.Port})
+	return os.WriteFile(recordPath(st.Port), b, 0o600)
+}
+
+func readRecord(port int) (record, bool) {
+	var r record
+	b, err := os.ReadFile(recordPath(port))
+	if err != nil || json.Unmarshal(b, &r) != nil || r.PID <= 0 {
+		return r, false
+	}
+	return r, true
+}
+
+func pidAlive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+// Stop asks a managed daemon to exit. Stopping a stopped daemon is a success
+// (false, nil). An unmanaged listener yields ErrUnmanaged; a live but silent
+// managed process yields ErrHung and its record is kept.
 func Stop(host string, port int) (bool, error) {
 	st := Probe(host, port)
+	rec, managed := readRecord(port)
 	if !st.Running {
+		if managed && pidAlive(rec.PID) {
+			return false, ErrHung
+		}
+		if managed {
+			_ = os.Remove(recordPath(port)) // stale: the process is gone
+		}
 		return false, nil
+	}
+	if !managed || rec.PID != st.PID {
+		return false, ErrUnmanaged
 	}
 	req, err := http.NewRequest(http.MethodPost, st.URL+"/_shutdown", nil)
 	if err != nil {
 		return false, err
 	}
-	if !server.IsLoopback(host) {
-		tok, err := os.ReadFile(server.TokenPath())
-		if err != nil {
-			return false, fmt.Errorf("off-loopback shutdown needs the token at %s: %w", server.TokenPath(), err)
-		}
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
+	tok, err := os.ReadFile(server.TokenPath())
+	if err != nil || strings.TrimSpace(string(tok)) == "" {
+		return false, fmt.Errorf("shutdown needs the token at %s: %v", server.TokenPath(), err)
 	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
 	client := &http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -135,6 +191,7 @@ func Stop(host string, port int) (bool, error) {
 	}
 	for i := 0; i < 30; i++ {
 		if !Probe(host, port).Running {
+			_ = os.Remove(recordPath(port))
 			return true, nil
 		}
 		time.Sleep(100 * time.Millisecond)

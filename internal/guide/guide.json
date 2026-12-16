@@ -433,6 +433,7 @@
     "Without --order-by, records come back newest first, and updated_at has second resolution: writes in the same second are ordered by id. With generated ULIDs that is still creation order; with caller-supplied ids it is alphabetical.",
     "The id is filterable like any other field - `--where id:in=a,b,c` batch-resolves a set of references in one query instead of one get per id.",
     "A hook receives GET, POST, PUT, PATCH and DELETE; the script branches on d.method. Only OPTIONS is handled for you, as the CORS preflight.",
+    "bkn daemon status exits 3 when the daemon is stopped (JSON is still printed). bkn daemon stop only stops a daemon that bkn daemon start launched: a plain bkn serve, or a hung daemon, makes it exit 110 and nothing is killed. POST /_shutdown always needs the daemon token (Authorization: Bearer, token in $BKN_HOME/shutdown.token).",
     "bkn update --check exits 5 when an update exists. That is an answer, not a failure - a shell can branch on it without parsing anything.",
     "An update verifies the hash AND runs the downloaded binary before swapping. A truncated publish can still match its own hash, so running it is the only check that catches one.",
     "The previous binary is kept at <path>.bak and never deleted, so a rollback is a single mv.",

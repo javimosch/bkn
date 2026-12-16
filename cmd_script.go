@@ -259,6 +259,16 @@ func scriptInput(spec string) any {
 	return v
 }
 
+// scriptShapeHint names the main(input) convention when a failure is the
+// classic "wrote top-level code" mistake, which the JS engine reports as a
+// bare SyntaxError that says nothing about the fix.
+func scriptShapeHint(errMsg string) string {
+	if strings.Contains(errMsg, "Illegal return statement") || strings.Contains(errMsg, "must define a top-level function main") {
+		return "scripts must define `function main(input) { ... }` and return from it; wrap your code: `function main(input){ return {x: input.x + 1}; }`"
+	}
+	return ""
+}
+
 // emitRun prints the run and exits non-zero when the script itself failed, so
 // `bkn script run` can be used directly in a pipeline.
 func emitRun(res script.Result) {
@@ -277,6 +287,9 @@ func emitRun(res script.Result) {
 		// An unsaved `script test` run has no name, so there is no run history
 		// to point at.
 		var suggestions []string
+		if hint := scriptShapeHint(res.Run.Error); hint != "" {
+			suggestions = append(suggestions, hint)
+		}
 		if res.Run.Name != "" {
 			suggestions = append(suggestions, "bkn script runs "+res.Run.Name+" --limit 1")
 		}

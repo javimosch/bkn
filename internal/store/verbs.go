@@ -392,6 +392,41 @@ func (s *Store) List(r Ref, opts ListOptions) ([]Record, error) {
 	return out, rows.Err()
 }
 
+// ValidatePage rejects a negative limit or offset. Zero is meaningful to the
+// caller (limit 0 is an empty page); List itself still treats Limit <= 0 as
+// "default page" for script callers, so a zero limit is the caller's to honour.
+func ValidatePage(limit, offset int) error {
+	if limit < 0 {
+		return fmt.Errorf("limit must be >= 0, got %d (0 returns an empty page with the total)", limit)
+	}
+	if offset < 0 {
+		return fmt.Errorf("offset must be >= 0, got %d", offset)
+	}
+	return nil
+}
+
+// UnknownOrderField reports whether field is set on no document in the
+// collection, i.e. an --order-by that cannot sort anything (usually a typo).
+// An empty collection or empty field is not unknown.
+func (s *Store) UnknownOrderField(r Ref, field string) (bool, error) {
+	if field == "" {
+		return false, nil
+	}
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM records WHERE ns=? AND coll=?`,
+		r.NS, r.Coll).Scan(&n)
+	if err != nil || n == 0 {
+		return false, err
+	}
+	var one int
+	err = s.db.QueryRow(`SELECT 1 FROM records WHERE ns=? AND coll=? AND json_extract(doc, ?) IS NOT NULL LIMIT 1`,
+		r.NS, r.Coll, "$."+field).Scan(&one)
+	if err == sql.ErrNoRows {
+		return true, nil
+	}
+	return false, err
+}
+
 // Count reports how many documents match, which is what a paginated list needs
 // to say "page 1 of 12" rather than only "here are 50".
 func (s *Store) Count(r Ref, filters []Filter) (int, error) {

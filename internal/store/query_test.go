@@ -347,3 +347,30 @@ func TestOrderingIsTotalSoPaginationIsStable(t *testing.T) {
 		}
 	}
 }
+
+func TestValidatePageRejectsNegatives(t *testing.T) {
+	for _, c := range [][2]int{{-1, 0}, {0, -1}, {-5, -5}} {
+		if err := store.ValidatePage(c[0], c[1]); err == nil {
+			t.Errorf("ValidatePage(%d,%d) = nil, want error", c[0], c[1])
+		}
+	}
+	for _, c := range [][2]int{{0, 0}, {50, 10}} {
+		if err := store.ValidatePage(c[0], c[1]); err != nil {
+			t.Errorf("ValidatePage(%d,%d) = %v", c[0], c[1], err)
+		}
+	}
+}
+
+func TestUnknownOrderField(t *testing.T) {
+	s := newStore(t)
+	r := seedProducts(t, s)
+	for field, want := range map[string]bool{"price": false, "stock": false, "nosuch": true, "": false} {
+		got, err := s.UnknownOrderField(r, field)
+		if err != nil || got != want {
+			t.Errorf("UnknownOrderField(%q) = %v, %v; want %v", field, got, err, want)
+		}
+	}
+	if got, _ := s.UnknownOrderField(ref(t, "shop/empty"), "x"); got {
+		t.Error("empty collection must not report an unknown field")
+	}
+}

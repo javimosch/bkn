@@ -200,7 +200,8 @@ func printHelp() {
     bkn store put <ns/coll> --data <json> [--id <id>]
     bkn store get <ns/coll> <id>
     bkn store find <ns/coll> --where field=value
-    bkn store list <ns/coll> [--where <predicate>] [--order-by field:desc] [--limit N]
+    bkn store list <ns/coll> [--where <predicate>] [--order-by field:desc] [--limit N] [--offset N]
+      (limit/offset must be >= 0; --limit 0 = empty page with total; unknown --order-by field adds a "warnings" entry)
     bkn store count <ns/coll> [--where <predicate>] [--by <field>]
     bkn store patch <ns/coll> <id> --data <json> [--if field=value] [--if-absent field]
     bkn store delete <ns/coll> <id>

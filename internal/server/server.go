@@ -341,17 +341,38 @@ func (s *Server) storeList(w http.ResponseWriter, r *http.Request, ref store.Ref
 		return
 	}
 
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
-
-	recs, err := s.st.List(ref, store.ListOptions{
-		Filters: filters, OrderBy: q.Get("order_by"),
-		Desc:  q.Get("order") != "asc",
-		Limit: limit, Offset: offset,
-	})
-	if err != nil {
+	limit, offset := 0, 0
+	limitSet := q.Get("limit") != ""
+	for name, dst := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if v := q.Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "validation_error", name+" must be an integer, got "+v)
+				return
+			}
+			*dst = n
+		}
+	}
+	if err := store.ValidatePage(limit, offset); err != nil {
 		writeErr(w, http.StatusBadRequest, "validation_error", err.Error())
 		return
+	}
+	recs := []store.Record{}
+	if limit > 0 || !limitSet { // explicit limit=0 is an empty page
+		var err error
+		recs, err = s.st.List(ref, store.ListOptions{
+			Filters: filters, OrderBy: q.Get("order_by"),
+			Desc:  q.Get("order") != "asc",
+			Limit: limit, Offset: offset,
+		})
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "validation_error", err.Error())
+			return
+		}
+	}
+	warnings := []string{}
+	if unknown, err := s.st.UnknownOrderField(ref, q.Get("order_by")); err == nil && unknown {
+		warnings = append(warnings, "order_by field \""+q.Get("order_by")+"\" is not set on any record; records are NOT sorted by it")
 	}
 	total, err := s.st.Count(ref, filters)
 	if err != nil {
@@ -360,7 +381,7 @@ func (s *Server) storeList(w http.ResponseWriter, r *http.Request, ref store.Ref
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "collection": ref.String(), "count": len(recs),
-		"total": total, "records": recs,
+		"total": total, "records": recs, "warnings": warnings,
 	})
 }
 

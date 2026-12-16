@@ -175,11 +175,28 @@ func cmdStore(args []string) {
 		ref := parseRef(pos[0])
 		filters := parseFilters(wheres)
 		field, desc := parseOrderBy(*orderBy)
-		recs, err := st.List(ref, store.ListOptions{
-			Filters: filters, OrderBy: field, Desc: desc, Limit: *limit, Offset: *offset,
-		})
+		if err := store.ValidatePage(*limit, *offset); err != nil {
+			out.Fail(out.InvalidValue, "invalid_page", err.Error(),
+				"--limit 50 --offset 0", "bkn store count "+pos[0])
+		}
+		recs := []store.Record{}
+		if *limit > 0 { // List treats 0 as "default page"; here 0 means none
+			var err error
+			recs, err = st.List(ref, store.ListOptions{
+				Filters: filters, OrderBy: field, Desc: desc, Limit: *limit, Offset: *offset,
+			})
+			if err != nil {
+				failStore(err)
+			}
+		}
+		unknown, err := st.UnknownOrderField(ref, field)
 		if err != nil {
 			failStore(err)
+		}
+		warnings := []string{}
+		if unknown {
+			warnings = append(warnings, "order_by field \""+field+"\" is not set on any record in "+
+				ref.String()+"; records are NOT sorted by it (check the field name)")
 		}
 		total, err := st.Count(ref, filters)
 		if err != nil {
@@ -193,6 +210,7 @@ func cmdStore(args []string) {
 			"offset":     *offset,
 			"order_by":   *orderBy,
 			"records":    recs,
+			"warnings":   warnings,
 		})
 
 	case "count":

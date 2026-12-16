@@ -267,9 +267,9 @@ func TestOperatorErrorsUseJSONTypeNames(t *testing.T) {
 	}{
 		{"inc null", map[string]any{"tries": map[string]any{"$inc": nil}}, "got null"},
 		{"inc object", map[string]any{"tries": map[string]any{"$inc": map[string]any{"$inc": float64(1)}}}, "got object"},
-		{"append on array", map[string]any{"stages": map[string]any{"$append": "b"}}, "on a array field"},
-		{"append on number", map[string]any{"tries": map[string]any{"$append": "b"}}, "on a number field"},
-		{"inc on string", map[string]any{"status": map[string]any{"$inc": float64(1)}}, "on a string field"},
+		{"append on array", map[string]any{"stages": map[string]any{"$append": "b"}}, "on a field of type array"},
+		{"append on number", map[string]any{"tries": map[string]any{"$append": "b"}}, "on a field of type number"},
+		{"inc on string", map[string]any{"status": map[string]any{"$inc": float64(1)}}, "on a field of type string"},
 	}
 	if _, err := st.Patch(ref, id, map[string]any{"stages": map[string]any{"$push": "a"}}); err != nil {
 		t.Fatal(err)

@@ -117,7 +117,7 @@ func applyOperator(op string, cur any, operand any) (any, error) {
 		}
 		base, ok := toFloat(cur)
 		if !ok {
-			return nil, fmt.Errorf("%w: $inc on a %s field", ErrOperandType, jsonType(cur))
+			return nil, fmt.Errorf("%w: $inc on a field of type %s", ErrOperandType, jsonType(cur))
 		}
 		sum := base + delta
 		if math.IsInf(sum, 0) || math.IsNaN(sum) {
@@ -135,7 +135,7 @@ func applyOperator(op string, cur any, operand any) (any, error) {
 		}
 		base, ok := cur.(string)
 		if !ok {
-			return nil, fmt.Errorf("%w: $append on a %s field", ErrOperandType, jsonType(cur))
+			return nil, fmt.Errorf("%w: $append on a field of type %s", ErrOperandType, jsonType(cur))
 		}
 		return base + suffix, nil
 
@@ -145,7 +145,7 @@ func applyOperator(op string, cur any, operand any) (any, error) {
 		}
 		base, ok := cur.([]any)
 		if !ok {
-			return nil, fmt.Errorf("%w: $push on a %s field", ErrOperandType, jsonType(cur))
+			return nil, fmt.Errorf("%w: $push on a field of type %s", ErrOperandType, jsonType(cur))
 		}
 		return append(append([]any{}, base...), operand), nil
 

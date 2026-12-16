@@ -273,8 +273,8 @@ func (o PatchOptions) check(doc map[string]any) error {
 		if !present {
 			return fmt.Errorf("%w: %s is absent, want %q", ErrPrecondition, field, want)
 		}
-		if asText(got) != want {
-			return fmt.Errorf("%w: %s is %q, want %q", ErrPrecondition, field, asText(got), want)
+		if !ifEqual(got, want) {
+			return fmt.Errorf("%w: %s is %s, want %s", ErrPrecondition, field, jsonText(got), want)
 		}
 	}
 	for _, field := range o.IfAbsent {
@@ -283,6 +283,50 @@ func (o PatchOptions) check(doc map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// jsonText renders a value as JSON so null, "" and 10 are told apart in errors.
+func jsonText(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprintf("%v", v)
+	}
+	return string(b)
+}
+
+// ifEqual is the typed comparison behind --if. The wanted text is matched
+// against the stored value's own type:
+//   - null:   only the spelling `null` (never "" — use --if-absent for "empty")
+//   - number: numeric, so `10` == `10.0` == `1e1`
+//   - bool:   `true` / `false`
+//   - string: exact text, or a JSON quoted string ("10" pins a string)
+//
+// A string field still matches its raw text, so `--if status=open` and a
+// string field holding "10" matched by `--if code=10` keep working.
+func ifEqual(got any, want string) bool {
+	switch t := got.(type) {
+	case nil:
+		return want == "null"
+	case string:
+		if t == want {
+			return true
+		}
+		var q string
+		if strings.HasPrefix(want, `"`) && json.Unmarshal([]byte(want), &q) == nil {
+			return q == t
+		}
+		return false
+	case bool:
+		return want == asText(t)
+	}
+	if g, ok := toFloat(got); ok {
+		var w float64
+		if json.Unmarshal([]byte(want), &w) == nil {
+			return g == w
+		}
+		return false
+	}
+	return asText(got) == want
 }
 
 // asText renders a scalar the way --where does, so `--if status=ok` compares

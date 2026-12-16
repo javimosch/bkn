@@ -338,3 +338,43 @@ func TestMixedOperatorObjectRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestPreconditionTypedCompare(t *testing.T) {
+	st := newStore(t)
+	r := ref(t, "app/typed")
+	if _, err := st.EnsureCollection(r, nil); err != nil {
+		t.Fatal(err)
+	}
+	doc := map[string]any{"name": nil, "empty": "", "count": float64(10), "on": true, "code": "10", "s": "open"}
+	if _, err := st.Put(r, "a", doc); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		field, want string
+		ok          bool
+	}{
+		{"name", "null", true}, {"name", "", false},
+		{"empty", "", true}, {"empty", "null", false},
+		{"count", "10", true}, {"count", "10.0", true}, {"count", "1e1", true}, {"count", "11", false}, {"count", "abc", false},
+		{"on", "true", true}, {"on", "True", false}, {"on", "false", false},
+		{"code", "10", true}, {"code", `"10"`, true}, {"code", `"11"`, false},
+		{"s", "open", true}, {"s", `"open"`, true},
+		{"missing", "null", false}, {"missing", "", false},
+	}
+	for _, c := range cases {
+		_, err := st.PatchWith(r, "a", map[string]any{"y": 1},
+			store.PatchOptions{If: map[string]string{c.field: c.want}})
+		if got := err == nil; got != c.ok {
+			t.Errorf("--if %s=%s: ok=%v want %v (%v)", c.field, c.want, got, c.ok, err)
+		}
+	}
+	// --where null matches a stored null (and a missing field).
+	f, _ := store.ParseFilter("name=null")
+	if n, err := st.Count(r, []store.Filter{f}); err != nil || n != 1 {
+		t.Errorf("where name=null count = %d, %v", n, err)
+	}
+	f, _ = store.ParseFilter("name!=null")
+	if n, _ := st.Count(r, []store.Filter{f}); n != 0 {
+		t.Errorf("where name!=null count = %d", n)
+	}
+}

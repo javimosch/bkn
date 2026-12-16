@@ -245,7 +245,7 @@ func cmdStore(args []string) {
 		fs := flag.NewFlagSet("store patch", flag.ExitOnError)
 		data := fs.String("data", "", "JSON object of fields to merge; a field may be an operator such as {\"count\":{\"$inc\":1}} (operators nest under the field, never top level)")
 		var conds, absent repeated
-		fs.Var(&conds, "if", "precondition, repeatable and ANDed: field=value")
+		fs.Var(&conds, "if", "precondition, repeatable and ANDed: field=value, typed (10 == 10.0, null only matches null, \"\" only an empty string; quote to force a string)")
 		fs.Var(&absent, "if-absent", "field must be missing, null or empty; repeatable")
 		pos := parseFlags(fs, rest)
 		need(pos, 2, "bkn store patch <ns/coll> <id> --data <json>")

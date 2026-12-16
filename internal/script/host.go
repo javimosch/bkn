@@ -552,7 +552,11 @@ func patchOptions(opts map[string]any) store.PatchOptions {
 			if out.If == nil {
 				out.If = map[string]string{}
 			}
-			out.If[field] = fmt.Sprintf("%v", want)
+			if want == nil {
+				out.If[field] = "null"
+			} else {
+				out.If[field] = fmt.Sprintf("%v", want)
+			}
 		}
 	}
 	switch absent := opts["ifAbsent"].(type) {

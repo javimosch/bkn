@@ -188,6 +188,18 @@ func (s *Store) whereClause(c Collection, filters []Filter) (string, []any, erro
 		if err != nil {
 			return "", nil, err
 		}
+		// `= NULL` is never true in SQL, so `--where name=null` matched nothing.
+		// null is spelled the same as in --if, and matches a stored null or a
+		// missing field (json_extract returns NULL for both).
+		if bound := bindValue(v); bound == nil && (f.Op == OpEq || f.Op == OpNe) {
+			if f.Op == OpEq {
+				sb.WriteString(" AND json_extract(doc, ?) IS NULL")
+			} else {
+				sb.WriteString(" AND json_extract(doc, ?) IS NOT NULL")
+			}
+			args = append(args, path)
+			continue
+		}
 		sb.WriteString(" AND json_extract(doc, ?) " + operator + " ?")
 		args = append(args, path, bindValue(v))
 	}

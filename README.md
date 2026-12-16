@@ -158,6 +158,8 @@ Preconditions guard a write, and are how one worker claims a job:
 
 ```sh
 bkn store patch app/runs r1 --data '{"status":"done"}'  --if status=running
+# --if is typed: count=10 == 10.0; name=null only matches a stored null; empty= only "";
+# use --if-absent for "missing, null or empty"
 bkn store patch app/runs r1 --data '{"worker":"w1"}'    --if-absent worker
 ```
 

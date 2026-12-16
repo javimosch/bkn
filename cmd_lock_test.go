@@ -79,3 +79,39 @@ func TestLockOwnerAndTTLByCLI(t *testing.T) {
 		t.Errorf("invalid ttl created locks: %v", m)
 	}
 }
+
+func TestFlagHelpAndErrorsByCLI(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bkn")
+	if b, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, b)
+	}
+	run := func(args ...string) (int, string, string) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(cmd.Environ(), "BKN_DATA="+filepath.Join(dir, "bkn.db"), "HOME="+dir)
+		var so, se strings.Builder
+		cmd.Stdout, cmd.Stderr = &so, &se
+		code := 0
+		var ee *exec.ExitError
+		if err := cmd.Run(); errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return code, so.String(), se.String()
+	}
+	for _, a := range [][]string{{"lock", "acquire", "--help"}, {"store", "list", "-h"}, {"script", "run", "--help"}} {
+		code, so, se := run(a...)
+		if code != 0 || !strings.Contains(so+se, "Usage of") {
+			t.Errorf("%v = %d %q %q, want exit 0 + usage", a, code, so, se)
+		}
+	}
+	code, _, se := run("lock", "acquire", "k", "--nosuch")
+	if code != 80 || !strings.Contains(se, "invalid_arguments") || !strings.Contains(se, "--ttl") || !strings.Contains(se, "--help") {
+		t.Errorf("unknown flag = %d %q", code, se)
+	}
+	code, _, se = run("lock", "acquire", "k", "--ttl", "banana")
+	if code != 80 || !strings.Contains(se, "invalid_arguments") {
+		t.Errorf("bad ttl = %d %q", code, se)
+	}
+}

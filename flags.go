@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"flag"
-	"io"
+	"os"
 	"strings"
 
 	"github.com/javimosch/bkn/internal/out"
@@ -57,12 +59,24 @@ func parseFlags(fs *flag.FlagSet, args []string) []string {
 		}
 	}
 
-	// Flag-parse failures must use the JSON error envelope, not the stdlib's
-	// plain-text usage dump and exit 2, whatever handling the caller picked.
+	// Flag-parse failures use the JSON error envelope, not the stdlib's
+	// plain-text dump and exit 2. --help keeps the stdlib behaviour: usage on
+	// stderr, exit 0.
+	var usage bytes.Buffer
 	fs.Init(fs.Name(), flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs.SetOutput(&usage)
 	if err := fs.Parse(flagArgs); err != nil {
-		out.Fail(out.InvalidArguments, "invalid_arguments", err.Error())
+		if errors.Is(err, flag.ErrHelp) {
+			os.Stderr.Write(usage.Bytes())
+			os.Exit(0)
+		}
+		var names []string
+		fs.VisitAll(func(f *flag.Flag) { names = append(names, "--"+f.Name) })
+		sug := []string{"bkn " + fs.Name() + " --help"}
+		if len(names) > 0 {
+			sug = append(sug, "valid flags: "+strings.Join(names, " "))
+		}
+		out.Fail(out.InvalidArguments, "invalid_arguments", err.Error(), sug...)
 	}
 	return positional
 }

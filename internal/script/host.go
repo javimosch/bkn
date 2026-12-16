@@ -154,15 +154,20 @@ func (r *Runner) newHost(vm *goja.Runtime, s Script, logs *strings.Builder) map[
 		},
 		"list": func(refStr string, opts map[string]any) []any {
 			listOpts := store.ListOptions{Limit: 50, Desc: true}
+			limitSet := false
 			if opts != nil {
 				if w, ok := opts["where"].(map[string]any); ok {
 					listOpts.Filters = filtersFrom(w)
 				}
 				if n, ok := toInt(opts["limit"]); ok {
 					listOpts.Limit = n
+					limitSet = true
 				}
 				if n, ok := toInt(opts["offset"]); ok {
 					listOpts.Offset = n
+				}
+				if err := store.ValidatePage(listOpts.Limit, listOpts.Offset); err != nil {
+					throw(err)
 				}
 				if field, ok := opts["order_by"].(string); ok && field != "" {
 					listOpts.OrderBy = field
@@ -172,9 +177,13 @@ func (r *Runner) newHost(vm *goja.Runtime, s Script, logs *strings.Builder) map[
 					listOpts.Desc = order == "desc"
 				}
 			}
-			recs, err := r.st.List(ref(refStr), listOpts)
-			if err != nil {
-				throw(err)
+			recs := []store.Record{}
+			if listOpts.Limit > 0 || !limitSet { // explicit limit 0 = empty page
+				var err error
+				recs, err = r.st.List(ref(refStr), listOpts)
+				if err != nil {
+					throw(err)
+				}
 			}
 			out := make([]any, len(recs))
 			for i, rec := range recs {

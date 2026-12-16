@@ -299,13 +299,17 @@ func (k *KV) Rekey() (RekeyResult, error) {
 
 	for _, p := range pending {
 		var cur Payload
-		if err := json.Unmarshal([]byte(p.val), &cur); err == nil && cur.KeyID == kr.ActiveKeyID() {
-			res.Skipped++
-			continue
-		}
+		_ = json.Unmarshal([]byte(p.val), &cur)
+		// The keyId label alone proves nothing (BKN_ENCRYPTION_KEY always
+		// stamps "v1"), so an entry only counts as already current if it
+		// actually decrypts under the configured key.
 		plain, err := kr.Decrypt(p.val)
 		if err != nil {
-			res.Failed[p.key] = err.Error()
+			res.Failed[p.key] = fmt.Sprintf("sealed under keyId %q: %v", cur.KeyID, err)
+			continue
+		}
+		if cur.KeyID == kr.ActiveKeyID() {
+			res.Skipped++
 			continue
 		}
 		sealed, err := kr.Encrypt(plain)

@@ -236,3 +236,58 @@ func TestSetRejectsEmptyKey(t *testing.T) {
 		t.Fatalf("err = %v, want ErrEmptyKey", err)
 	}
 }
+
+func rekeyKV(t *testing.T, keys string) *kv.KV {
+	t.Helper()
+	t.Setenv("BKN_ENCRYPTION_KEY", "")
+	t.Setenv("BKN_ENCRYPTION_KEYS", keys)
+	t.Setenv("BKN_ENCRYPTION_KEY_ID", "v1")
+	conn, err := db.Open()
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	kr, err := kv.LoadKeyring()
+	if err != nil {
+		t.Fatalf("LoadKeyring: %v", err)
+	}
+	return kv.New(conn, kr, 0)
+}
+
+// Issue #22: an entry whose keyId label matches the active key but which was
+// sealed with different key material must be reported, not counted as current.
+func TestRekeyWrongMaterialSameKeyIDIsFailedNotSkipped(t *testing.T) {
+	t.Setenv("BKN_DATA", t.TempDir()+"/test.db")
+	const kB = "6262626262626262626262626262626262626262626262626262626262626262"
+
+	a := rekeyKV(t, "v1:"+testKeyHex)
+	mustSet(t, a, "s1", "secret", kv.TypeEncrypted, false)
+
+	b := rekeyKV(t, "v1:"+kB)
+	res, err := b.Rekey()
+	if err != nil {
+		t.Fatalf("Rekey: %v", err)
+	}
+	if res.Skipped != 0 || res.Rekeyed != 0 || res.Failed["s1"] == "" {
+		t.Errorf("res = %+v, want s1 failed and nothing skipped/rekeyed", res)
+	}
+
+	// Original key still reads the untouched value.
+	if e, err := rekeyKV(t, "v1:"+testKeyHex).Get("s1"); err != nil || e.Value != "secret" {
+		t.Errorf("value after failed rekey = %q, %v", e.Value, err)
+	}
+}
+
+func TestRekeyAllCurrentAndNone(t *testing.T) {
+	t.Setenv("BKN_DATA", t.TempDir()+"/test.db")
+	a := rekeyKV(t, "v1:"+testKeyHex)
+	res, err := a.Rekey()
+	if err != nil || res.Rekeyed != 0 || res.Skipped != 0 || len(res.Failed) != 0 {
+		t.Fatalf("empty rekey = %+v, %v", res, err)
+	}
+	mustSet(t, a, "s1", "secret", kv.TypeEncrypted, false)
+	res, err = a.Rekey()
+	if err != nil || res.Skipped != 1 || len(res.Failed) != 0 {
+		t.Fatalf("current rekey = %+v, %v", res, err)
+	}
+}

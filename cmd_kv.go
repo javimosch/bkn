@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/javimosch/bkn/internal/kv"
@@ -90,12 +91,20 @@ func cmdKV(args []string) {
 		if len(res.Failed) > 0 {
 			// Partial rotation is still progress; the exit code says some
 			// entries need a key that is no longer configured.
-			out.Log("[rekey] %d rekeyed, %d already current, %d unreadable", res.Rekeyed, res.Skipped, len(res.Failed))
-			for key, msg := range res.Failed {
-				out.Log("[rekey] %s: %s", key, msg)
+			// The error envelope is the contract: counts and every unreadable
+			// key are in the message so nothing is lost with stderr prose.
+			names := make([]string, 0, len(res.Failed))
+			for key := range res.Failed {
+				names = append(names, key)
+			}
+			sort.Strings(names)
+			details := make([]string, 0, len(names))
+			for _, key := range names {
+				details = append(details, key+" ("+res.Failed[key]+")")
 			}
 			out.Fail(out.InvalidValue, "rekey_incomplete",
-				fmt.Sprintf("%d of %d entries could not be re-encrypted", len(res.Failed), res.Rekeyed+res.Skipped+len(res.Failed)),
+				fmt.Sprintf("partial rotation: %d rekeyed, %d already current, %d NOT rotated (do not retire the old key): %s",
+					res.Rekeyed, res.Skipped, len(res.Failed), strings.Join(details, "; ")),
 				"add the missing key to BKN_ENCRYPTION_KEYS as <keyId>:<material>")
 		}
 		out.Data(map[string]any{"rekey": res})

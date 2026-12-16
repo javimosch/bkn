@@ -642,9 +642,9 @@ and is verified in both directions:
 
 `keyId` was present in the original format but nothing ever read it, so
 rotation was impossible in practice. `bkn kv rekey` implements it: add a key,
-point `BKN_ENCRYPTION_KEY_ID` at it, rotate. Entries sealed by a key that is no
-longer configured are reported rather than skipped, and do not block rotating
-the rest.
+point `BKN_ENCRYPTION_KEY_ID` at it, rotate. Entries that cannot be decrypted with the configured keys do not block rotating
+the rest, but the command exits non-zero with a `rekey_incomplete` error naming
+them and the counts, so a partial rotation is never reported as success.
 
 ## Worked examples
 

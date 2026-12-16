@@ -198,6 +198,8 @@ func printHelp() {
   store   namespaced document collections
     bkn store create <ns/coll> [--normalize field=rule] [--retain-last N [--retain-per field]]
     bkn store put <ns/coll> --data <json> [--id <id>]
+      (the collection must exist: put to an unknown ref fails with no_collection and suggests "bkn store create" and similar refs;
+       scripts and the HTTP API still create on first write)
     bkn store get <ns/coll> <id>
     bkn store find <ns/coll> --where field=value
     bkn store list <ns/coll> [--where <predicate>] [--order-by field:desc] [--limit N] [--offset N]

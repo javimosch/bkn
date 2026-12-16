@@ -348,3 +348,47 @@ func (s *Store) Collections(ns string) ([]Collection, error) {
 	}
 	return out, rows.Err()
 }
+
+// Similar returns up to max existing collection refs that look like r: the
+// same name in another namespace, or within two edits of it. It exists so a
+// "no such collection" error can say "did you mean" when a ref was mistyped.
+func (s *Store) Similar(r Ref, max int) []string {
+	cols, err := s.Collections("")
+	if err != nil {
+		return nil
+	}
+	want := r.String()
+	var out []string
+	for _, c := range cols {
+		if len(out) >= max {
+			break
+		}
+		if c.Ref == want {
+			continue
+		}
+		if editDistance(c.Ref, want) <= 2 || strings.HasSuffix(c.Ref, "/"+r.Coll) {
+			out = append(out, c.Ref)
+		}
+	}
+	return out
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}

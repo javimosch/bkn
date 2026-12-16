@@ -37,6 +37,7 @@ verify.
 bkn auth org create portal --name "Portal"
 echo -n 'long-and-random' | bkn auth user create admin@example.com --password-stdin --name Admin
 bkn auth member add portal admin@example.com --role owner
+bkn store create portal/access
 bkn store put portal/access --id admin@example.com \
   --data '{"email":"admin@example.com","role":"admin"}'
 

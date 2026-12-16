@@ -36,6 +36,7 @@ func TestStoreListLimitAndOrderByCLI(t *testing.T) {
 		_ = json.Unmarshal(b, &m)
 		return code, m
 	}
+	run("store", "create", "t/c")
 	for i := 0; i < 2; i++ {
 		if code, _ := run("store", "put", "t/c", "--data", `{"n":1}`); code != 0 {
 			t.Fatalf("put exit %d", code)

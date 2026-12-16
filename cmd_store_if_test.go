@@ -38,6 +38,7 @@ func TestStorePatchIfTypedByCLI(t *testing.T) {
 		}
 		return code, m
 	}
+	run("store", "create", "t/c")
 	if code, m := run("store", "put", "t/c", "--id", "a", "--data", `{"name":null,"empty":"","count":10,"status":"open"}`); code != 0 {
 		t.Fatalf("put %d %v", code, m)
 	}

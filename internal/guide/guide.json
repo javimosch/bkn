@@ -16,7 +16,7 @@
   "loop": [
     "bkn guide - read this, once, to learn the model",
     "bkn help-json - discover the exact commands, flags and exit codes",
-    "bkn store put myapp/users --data '{\"email\":\"A@B.io\"}' - write a document; the collection is created on first write",
+    "bkn store put myapp/users --data '{\"email\":\"A@B.io\"}' - write a document; the collection must already exist (bkn store create) or put fails with no_collection and suggests create plus similar refs",
     "bkn store find myapp/users --where email=a@b.io - read it back by any field",
     "bkn kv set myapp.stripe_key sk_live_... --type encrypted - store a secret sealed with the active key",
     "bkn script test --file draft.js --input '{}' - try a script before storing it",
@@ -68,7 +68,7 @@
     "store": [
       "bkn store create <ns/coll> [--normalize <field=rule>] [--retain-last <n> [--retain-per <field>]] [--access <verb=audience>] [--owner-field <f>] [--org-field <f>]",
       "bkn store access <ns/coll> [--access <verb=audience>] [--owner-field <f>] [--org-field <f>] [--clear]",
-      "bkn store put <ns/coll> --data <json|@file|-> [--id <id>] [--if-absent]",
+      "bkn store put <ns/coll> --data <json|@file|-> [--id <id>] [--if-absent]  (collection must exist: run store create first; scripts and HTTP POST still create on first write)",
       "bkn store get <ns/coll> <id>",
       "bkn store find <ns/coll> --where <predicate>",
       "bkn store list <ns/coll> [--where <predicate>] [--order-by <field[:asc|:desc]>] [--limit <n>] [--offset <n>]",
@@ -248,6 +248,7 @@
     {
       "goal": "Keep billing out of the user record, where it belongs",
       "do": [
+        "bkn store create billing/subjects",
         "bkn store put billing/subjects --id <user-id> --data '{\"plan\":\"pro\",\"status\":\"active\",\"stripe_customer_id\":\"cus_x\"}'",
         "bkn store find billing/subjects --where stripe_customer_id=cus_x",
         "# a Stripe webhook handler is a script, not a core feature"
@@ -331,6 +332,7 @@
     {
       "goal": "Accept a form posted from a browser, and export the results as CSV",
       "do": [
+        "bkn store create forms/definitions",
         "bkn store put forms/definitions --id waitlist --data @waitlist-form.json",
         "bkn script create forms --file forms.js",
         "bkn hooks create forms --script forms --allow-origin https://your-site.example --rate-limit 10",

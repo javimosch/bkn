@@ -177,3 +177,16 @@ func TestIDsSortByCreationOrder(t *testing.T) {
 		prev = id
 	}
 }
+
+func TestSimilarSuggestsNearRefs(t *testing.T) {
+	st := newStore(t)
+	for _, r := range []string{"t/c", "u/cc", "other/zzzzzz"} {
+		if _, err := st.EnsureCollection(ref(t, r), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := st.Similar(ref(t, "t/cc"), 5)
+	if len(got) != 2 || got[0] != "t/c" || got[1] != "u/cc" {
+		t.Errorf("Similar = %v, want [t/c u/cc]", got)
+	}
+}

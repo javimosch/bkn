@@ -119,6 +119,7 @@ func cmdStore(args []string) {
 			out.Fail(out.ValidationError, "missing_data", "--data is required",
 				`bkn store put myapp/users --data '{"email":"a@b.io"}'`)
 		}
+		requireCollection(st, parseRef(pos[0]))
 		if *ifAbsent {
 			rec, created, err := st.PutIfAbsent(parseRef(pos[0]), *id, readData(*data))
 			if err != nil {
@@ -331,4 +332,22 @@ func parseFilters(specs []string) []store.Filter {
 		filters = append(filters, f)
 	}
 	return filters
+}
+
+// requireCollection stops a CLI write to a collection that was never created.
+// The store itself still creates on first write (scripts and HTTP rely on
+// it); the CLI is where a mistyped ref is most likely and least visible.
+func requireCollection(st *store.Store, ref store.Ref) {
+	if _, err := st.Describe(ref); err == nil {
+		return
+	} else if !errors.Is(err, store.ErrNoCollection) {
+		failStore(err)
+	}
+	sug := []string{"bkn store create " + ref.String()}
+	for _, s := range st.Similar(ref, 5) {
+		sug = append(sug, "did you mean "+s+"?")
+	}
+	sug = append(sug, "bkn store collections")
+	out.Fail(out.NotFound, "no_collection",
+		"collection "+ref.String()+" does not exist; store put no longer creates it implicitly", sug...)
 }

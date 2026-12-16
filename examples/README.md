@@ -34,6 +34,7 @@ on a schedule.
 
 ```sh
 bkn kv set blog.llm_key sk-... --type encrypted
+bkn store create blog/configs
 bkn store put blog/configs --id default --data @blog-automation/config.json
 bkn files ns create blog-images --allow-type 'image/*' --public
 bkn script create blog-automation --file blog-automation/blog-automation.js \
@@ -89,6 +90,7 @@ Worth knowing:
 Translation bundles, with a missing-key queue.
 
 ```sh
+bkn store create i18n/locales
 bkn store put i18n/locales --id en --data '{"name":"English","default":true}'
 bkn script run i18n-import --input '{"locale":"fr","entries":{"nav":{"home":"Accueil"}}}'
 bkn hooks create i18n --script i18n --allow-origin https://your-site.example --rate-limit 300
@@ -254,6 +256,7 @@ Public form submissions, with the definition stored as data so a new form needs
 a `store put` rather than a deploy.
 
 ```sh
+bkn store create forms/definitions
 bkn store put forms/definitions --id waitlist --data @waitlist-form.json
 bkn script create forms --file forms.js
 bkn hooks create forms --script forms \
@@ -279,6 +282,7 @@ Password-protected CSV or JSON exports of submissions.
 
 ```sh
 bkn kv set exports.waitlist_password "a-long-shared-secret" --type encrypted
+bkn store create forms/exports
 bkn store put forms/exports --id waitlist --data @export-config.json
 bkn hooks create exports --script waitlist-export --rate-limit 30
 

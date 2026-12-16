@@ -300,6 +300,7 @@ drove a consumer to bypass the API and write MongoDB directly. Billing goes in
 a store collection:
 
 ```sh
+bkn store create billing/subjects
 bkn store put billing/subjects --id <user-id> \
   --data '{"plan":"pro","status":"active","stripe_customer_id":"cus_x"}'
 ```

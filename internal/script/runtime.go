@@ -150,13 +150,32 @@ func (r *Runner) ExecAs(s Script, input any, c Caller) (Result, error) {
 		return finish(classify(err), cleanError(err), nil)
 	}
 
+	// goja drains the microtask queue when the call returns, so a promise from
+	// an async main is already settled unless it waits on something that never
+	// fires (there is no event loop, no timers).
+	if p, isP := exportPromise(value); isP {
+		switch p.State() {
+		case goja.PromiseStateFulfilled:
+			value = p.Result()
+		case goja.PromiseStateRejected:
+			return finish(StatusError, "async main rejected: "+rejectionText(p.Result()), nil)
+		default:
+			return finish(StatusError,
+				"async main returned a promise that never settled: the script runtime has no event loop or timers; await only already-resolvable promises, or make main synchronous", nil)
+		}
+	}
+
 	var exported any
 	if value != nil && !goja.IsUndefined(value) && !goja.IsNull(value) {
 		exported = value.Export()
 	}
 	// Round-trip through JSON so the recorded result and the returned value are
 	// the same shape a caller sees over HTTP.
-	if b, err := json.Marshal(exported); err == nil {
+	if exported != nil {
+		b, err := json.Marshal(exported)
+		if err != nil {
+			return finish(StatusError, "main returned a value that cannot be serialized to JSON: "+err.Error(), nil)
+		}
 		var normalized any
 		if json.Unmarshal(b, &normalized) == nil {
 			exported = normalized
@@ -183,4 +202,21 @@ func classify(err error) string {
 		return StatusTimeout
 	}
 	return StatusError
+}
+
+func rejectionText(v goja.Value) string {
+	if o, ok := v.(*goja.Object); ok {
+		if m := o.Get("message"); m != nil && !goja.IsUndefined(m) {
+			return m.String()
+		}
+	}
+	return v.String()
+}
+
+func exportPromise(v goja.Value) (*goja.Promise, bool) {
+	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+		return nil, false
+	}
+	p, ok := v.Export().(*goja.Promise)
+	return p, ok
 }

@@ -415,3 +415,45 @@ func TestAuthLogin(t *testing.T) {
 		t.Fatalf("login = %v", v)
 	}
 }
+
+func TestAsyncMainResolvedValueIsReturned(t *testing.T) {
+	_, runner, _ := setup(t)
+	res := run(t, runner, `async function main(){ await Promise.resolve(); return {done:true} }`, nil)
+	m, _ := res.Value.(map[string]any)
+	if !res.OK || m["done"] != true {
+		t.Fatalf("got ok=%v value=%v err=%q", res.OK, res.Value, res.Run.Error)
+	}
+}
+
+func TestAsyncMainRejectionFails(t *testing.T) {
+	_, runner, _ := setup(t)
+	res := run(t, runner, `async function main(){ await Promise.resolve(); throw new Error("boom") }`, nil)
+	if res.OK || !strings.Contains(res.Run.Error, "boom") {
+		t.Fatalf("ok=%v err=%q", res.OK, res.Run.Error)
+	}
+}
+
+func TestAsyncMainNeverSettlingFails(t *testing.T) {
+	_, runner, _ := setup(t)
+	res := run(t, runner, `function main(){ return new Promise(function(){}) }`, nil)
+	if res.OK || !strings.Contains(res.Run.Error, "never settled") {
+		t.Fatalf("ok=%v err=%q", res.OK, res.Run.Error)
+	}
+}
+
+func TestCircularReturnFails(t *testing.T) {
+	_, runner, _ := setup(t)
+	res := run(t, runner, `function main(){ var o={}; o.self=o; return o }`, nil)
+	if res.OK || !strings.Contains(res.Run.Error, "serialized") {
+		t.Fatalf("ok=%v err=%q", res.OK, res.Run.Error)
+	}
+}
+
+func TestSyncMainUnchanged(t *testing.T) {
+	_, runner, _ := setup(t)
+	res := run(t, runner, `function main(i){ return {n: i.n+1} }`, map[string]any{"n": 1})
+	m, _ := res.Value.(map[string]any)
+	if !res.OK || m["n"] != float64(2) {
+		t.Fatalf("got %v", res.Value)
+	}
+}

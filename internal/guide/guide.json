@@ -385,7 +385,7 @@
     "BKN_ENCRYPTION_KEY always stamps keyId 'v1' - the format written before key ids existed. Two different single keys therefore both claim v1, and 'kv rekey' cannot tell them apart. Use BKN_ENCRYPTION_KEYS with distinct ids as soon as you have more than one key.",
     "Ids are ULIDs and sort by creation time, including within one millisecond. Ordering by id is stable; ordering by a document field is not - store list orders by updated_at, then id.",
     "A script must define main(input). A bare top-level expression is not the result and is never called.",
-    "There is no event loop in the script runtime: no promises, no async/await, no setTimeout. bkn.http.fetch blocks and returns its response directly.",
+    "There is no event loop in the script runtime: no setTimeout, and bkn.http.fetch blocks and returns its response directly, so write main synchronously. An async main is tolerated only if its promise has already settled when main returns (its value is used, a rejection becomes a script error); a promise that never settles fails with an error rather than an empty result. A return value that cannot be serialized to JSON (e.g. circular) is also a script error.",
     "A script with an empty allow_net has no network at all. Grant hosts explicitly, one script at a time.",
     "Outbound requests that resolve to a loopback, link-local or private address are refused even when the hostname is allow-listed - that is what stops an allow-listed name from reaching the cloud metadata endpoint. BKN_SCRIPT_ALLOW_PRIVATE_NET=1 lifts it deliberately.",
     "Every run is bounded by timeout_ms (default 5000). The bound cannot be removed, only raised, because an unbounded script wedges the daemon.",

@@ -172,6 +172,8 @@ func failStore(err error) {
 			"valid operators: "+strings.Join(store.Operators(), ", "))
 	case errors.Is(err, store.ErrOperandType):
 		out.Fail(out.ValidationError, "invalid_operand", err.Error())
+	case errors.Is(err, store.ErrOverflow):
+		out.Fail(out.ValidationError, "numeric_overflow", err.Error())
 	case errors.Is(err, store.ErrBadGroupBy):
 		out.Fail(out.InvalidValue, "invalid_group_by", err.Error(),
 			"bkn store count app/runs --by status")
@@ -200,6 +202,8 @@ func failKV(err error) {
 		out.Fail(out.NotAuthenticated, "no_encryption_key",
 			"no encryption key configured, so encrypted entries cannot be read or written",
 			"export BKN_ENCRYPTION_KEY=$(openssl rand -hex 32)")
+	case errors.Is(err, kv.ErrEmptyKey):
+		out.Fail(out.InvalidArguments, "invalid_key", err.Error(), "bkn kv set <key> <value>")
 	case errors.Is(err, kv.ErrBadType):
 		out.Fail(out.InvalidValue, "invalid_type", err.Error(),
 			"--type "+strings.Join(kv.ValidTypes(), "|"))

@@ -15,6 +15,7 @@ import (
 var (
 	ErrNotFound = errors.New("key not found")
 	ErrBadType  = errors.New("type must be one of: string, json, encrypted")
+	ErrEmptyKey = errors.New("key must not be empty")
 	ErrBadJSON  = errors.New("value is not valid JSON")
 )
 
@@ -153,6 +154,9 @@ func (k *KV) Meta(key string) (Entry, error) {
 
 // Set writes an entry, sealing it first when typ is "encrypted".
 func (k *KV) Set(key, value, typ, description string, public bool) (Entry, error) {
+	if key == "" {
+		return Entry{}, ErrEmptyKey
+	}
 	stored := value
 	switch typ {
 	case TypeString:

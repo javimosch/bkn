@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -21,6 +22,7 @@ import (
 var (
 	ErrBadOperator  = errors.New("unknown update operator")
 	ErrBadPatch     = errors.New("invalid patch document")
+	ErrOverflow     = errors.New("numeric overflow")
 	ErrOperandType  = errors.New("operator does not apply to this value")
 	ErrPrecondition = errors.New("precondition failed")
 	ErrConcurrent   = errors.New("document changed concurrently, retries exhausted")
@@ -108,28 +110,32 @@ func applyOperator(op string, cur any, operand any) (any, error) {
 	case "$inc":
 		delta, ok := toFloat(operand)
 		if !ok {
-			return nil, fmt.Errorf("%w: $inc needs a number, got %T", ErrOperandType, operand)
+			return nil, fmt.Errorf("%w: $inc needs a number, got %s", ErrOperandType, jsonType(operand))
 		}
 		if cur == nil {
 			return delta, nil
 		}
 		base, ok := toFloat(cur)
 		if !ok {
-			return nil, fmt.Errorf("%w: $inc on a %T field", ErrOperandType, cur)
+			return nil, fmt.Errorf("%w: $inc on a %s field", ErrOperandType, jsonType(cur))
 		}
-		return base + delta, nil
+		sum := base + delta
+		if math.IsInf(sum, 0) || math.IsNaN(sum) {
+			return nil, fmt.Errorf("%w: $inc would overflow the number range", ErrOverflow)
+		}
+		return sum, nil
 
 	case "$append":
 		suffix, ok := operand.(string)
 		if !ok {
-			return nil, fmt.Errorf("%w: $append needs a string, got %T", ErrOperandType, operand)
+			return nil, fmt.Errorf("%w: $append needs a string, got %s", ErrOperandType, jsonType(operand))
 		}
 		if cur == nil {
 			return suffix, nil
 		}
 		base, ok := cur.(string)
 		if !ok {
-			return nil, fmt.Errorf("%w: $append on a %T field", ErrOperandType, cur)
+			return nil, fmt.Errorf("%w: $append on a %s field", ErrOperandType, jsonType(cur))
 		}
 		return base + suffix, nil
 
@@ -139,7 +145,7 @@ func applyOperator(op string, cur any, operand any) (any, error) {
 		}
 		base, ok := cur.([]any)
 		if !ok {
-			return nil, fmt.Errorf("%w: $push on a %T field", ErrOperandType, cur)
+			return nil, fmt.Errorf("%w: $push on a %s field", ErrOperandType, jsonType(cur))
 		}
 		return append(append([]any{}, base...), operand), nil
 
@@ -239,4 +245,24 @@ func asText(v any) string {
 		return fmt.Sprintf("%v", v)
 	}
 	return string(b)
+}
+
+// jsonType names a decoded JSON value the way a JSON author would, so errors
+// never leak Go type names such as map[string]interface {}.
+func jsonType(v any) string {
+	switch v.(type) {
+	case nil:
+		return "null"
+	case map[string]any:
+		return "object"
+	case []any:
+		return "array"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case float64, float32, int, int32, int64, uint, uint32, uint64, json.Number:
+		return "number"
+	}
+	return "unknown"
 }

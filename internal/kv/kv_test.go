@@ -229,3 +229,10 @@ func mustSet(t *testing.T, k *kv.KV, key, val, typ string, public bool) {
 		t.Fatalf("Set %q: %v", key, err)
 	}
 }
+
+func TestSetRejectsEmptyKey(t *testing.T) {
+	k := newKV(t, "")
+	if _, err := k.Set("", "v", kv.TypeString, "", false); err != kv.ErrEmptyKey {
+		t.Fatalf("err = %v, want ErrEmptyKey", err)
+	}
+}

@@ -257,3 +257,50 @@ func TestTopLevelOperatorRejected(t *testing.T) {
 		t.Errorf("tries = %v, want 0", rec["tries"])
 	}
 }
+
+func TestOperatorErrorsUseJSONTypeNames(t *testing.T) {
+	st, ref, id := patchSetup(t)
+	cases := []struct {
+		name  string
+		patch map[string]any
+		want  string
+	}{
+		{"inc null", map[string]any{"tries": map[string]any{"$inc": nil}}, "got null"},
+		{"inc object", map[string]any{"tries": map[string]any{"$inc": map[string]any{"$inc": float64(1)}}}, "got object"},
+		{"append on array", map[string]any{"stages": map[string]any{"$append": "b"}}, "on a array field"},
+		{"append on number", map[string]any{"tries": map[string]any{"$append": "b"}}, "on a number field"},
+		{"inc on string", map[string]any{"status": map[string]any{"$inc": float64(1)}}, "on a string field"},
+	}
+	if _, err := st.Patch(ref, id, map[string]any{"stages": map[string]any{"$push": "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		_, err := st.Patch(ref, id, c.patch)
+		if !errors.Is(err, store.ErrOperandType) {
+			t.Fatalf("%s: err = %v, want ErrOperandType", c.name, err)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, c.want) {
+			t.Errorf("%s: %q lacks %q", c.name, msg, c.want)
+		}
+		for _, leak := range []string{"interface {}", "<nil>", "float64", "map[", "[]"} {
+			if strings.Contains(msg, leak) {
+				t.Errorf("%s: %q leaks Go type %q", c.name, msg, leak)
+			}
+		}
+	}
+}
+
+func TestIncOverflowIsItsOwnError(t *testing.T) {
+	st, ref, id := patchSetup(t)
+	if _, err := st.Patch(ref, id, map[string]any{"tries": map[string]any{"$inc": 1e308}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := st.Patch(ref, id, map[string]any{"tries": map[string]any{"$inc": 1e308}})
+	if !errors.Is(err, store.ErrOverflow) || !strings.Contains(err.Error(), "overflow") {
+		t.Fatalf("err = %v, want ErrOverflow", err)
+	}
+	if errors.Is(err, store.ErrBadDoc) {
+		t.Error("overflow must not report as a bad document")
+	}
+}

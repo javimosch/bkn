@@ -3,6 +3,7 @@ package store_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -223,5 +224,36 @@ func TestPlainObjectsAreNotOperators(t *testing.T) {
 	got, ok := rec["meta"].(map[string]any)
 	if !ok || got["region"] != "eu" || got["tier"] != "gold" {
 		t.Errorf("meta = %v, want the object stored verbatim", rec["meta"])
+	}
+}
+
+// The Mongo shape {"$inc":{"tries":1}} must fail typed and leave the record
+// untouched, rather than storing a literal "$inc" field.
+func TestTopLevelOperatorRejected(t *testing.T) {
+	st, ref, id := patchSetup(t)
+	for _, op := range []string{"$inc", "$set", "$append", "$push", "$setIfEmpty"} {
+		_, err := st.Patch(ref, id, map[string]any{op: map[string]any{"tries": float64(2)}})
+		var topOp *store.TopLevelOperatorError
+		if !errors.Is(err, store.ErrBadPatch) || !errors.As(err, &topOp) || topOp.Key != op {
+			t.Fatalf("%s: err = %v, want TopLevelOperatorError", op, err)
+		}
+	}
+	_, err := st.Patch(ref, id, map[string]any{"$inc": map[string]any{"tries": float64(2)}})
+	var topOp *store.TopLevelOperatorError
+	errors.As(err, &topOp)
+	if got, want := topOp.Suggestion(), `{"tries":{"$inc":2}}`; got != want {
+		t.Errorf("Suggestion = %s, want %s", got, want)
+	}
+	rec, err := st.Get(ref, id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	for k := range rec {
+		if strings.HasPrefix(k, "$") {
+			t.Errorf("record grew field %q", k)
+		}
+	}
+	if rec["tries"] != float64(0) {
+		t.Errorf("tries = %v, want 0", rec["tries"])
 	}
 }

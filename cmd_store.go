@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"flag"
+	"fmt"
 	"strings"
 
 	"github.com/javimosch/bkn/internal/out"
@@ -223,7 +225,7 @@ func cmdStore(args []string) {
 
 	case "patch":
 		fs := flag.NewFlagSet("store patch", flag.ExitOnError)
-		data := fs.String("data", "", "JSON object of fields to merge; a field may be an operator such as {\"$inc\":1}")
+		data := fs.String("data", "", "JSON object of fields to merge; a field may be an operator such as {\"count\":{\"$inc\":1}} (operators nest under the field, never top level)")
 		var conds, absent repeated
 		fs.Var(&conds, "if", "precondition, repeatable and ANDed: field=value")
 		fs.Var(&absent, "if-absent", "field must be missing, null or empty; repeatable")
@@ -246,6 +248,11 @@ func cmdStore(args []string) {
 			opts.If[field] = want
 		}
 		rec, err := st.PatchWith(parseRef(pos[0]), pos[1], readData(*data), opts)
+		var topOp *store.TopLevelOperatorError
+		if errors.As(err, &topOp) {
+			out.Fail(out.ValidationError, "invalid_patch", err.Error(),
+				fmt.Sprintf("bkn store patch %s %s --data '%s'", pos[0], pos[1], topOp.Suggestion()))
+		}
 		if err != nil {
 			failStore(err)
 		}

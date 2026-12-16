@@ -439,6 +439,9 @@ func (s *Store) PatchWith(r Ref, id string, fields map[string]any, opts PatchOpt
 	if fields == nil {
 		return nil, ErrBadDoc
 	}
+	if err := checkPatchKeys(fields); err != nil {
+		return nil, err
+	}
 	c, err := s.getCollection(r)
 	if err != nil {
 		return nil, err

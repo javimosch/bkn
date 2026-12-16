@@ -20,10 +20,55 @@ import (
 
 var (
 	ErrBadOperator  = errors.New("unknown update operator")
+	ErrBadPatch     = errors.New("invalid patch document")
 	ErrOperandType  = errors.New("operator does not apply to this value")
 	ErrPrecondition = errors.New("precondition failed")
 	ErrConcurrent   = errors.New("document changed concurrently, retries exhausted")
 )
+
+// TopLevelOperatorError reports a patch whose top-level key is an operator
+// ({"$inc":{"count":2}}, the Mongo shape) rather than a field. Operators nest
+// under the field they act on; accepting the Mongo shape would store a literal
+// "$inc" field and silently skip the update.
+type TopLevelOperatorError struct {
+	Key     string
+	Operand any
+}
+
+func (e *TopLevelOperatorError) Error() string {
+	return fmt.Sprintf("top-level operator %q is not a field; nest it under the field: {\"field\":{%q:...}}", e.Key, e.Key)
+}
+
+func (e *TopLevelOperatorError) Is(target error) bool { return target == ErrBadPatch }
+
+// Suggestion rewrites the Mongo shape {"$inc":{"count":2}} into the nested one
+// {"count":{"$inc":2}} when the operand is an object of fields; otherwise it
+// returns a generic nested example.
+func (e *TopLevelOperatorError) Suggestion() string {
+	if m, ok := e.Operand.(map[string]any); ok && len(m) > 0 {
+		if _, known := operators[e.Key]; known {
+			fixed := make(map[string]any, len(m))
+			for f, v := range m {
+				fixed[f] = map[string]any{e.Key: v}
+			}
+			if b, err := json.Marshal(fixed); err == nil {
+				return string(b)
+			}
+		}
+	}
+	return `{"count":{"$inc":1}}`
+}
+
+// checkPatchKeys rejects top-level $-prefixed keys, so a patch can never
+// create a field an agent would later misread as an operator.
+func checkPatchKeys(fields map[string]any) error {
+	for k, v := range fields {
+		if strings.HasPrefix(k, "$") {
+			return &TopLevelOperatorError{Key: k, Operand: v}
+		}
+	}
+	return nil
+}
 
 // operators is deliberately closed and small. Each one earned its place by
 // appearing in a real codebase's SQL, where it was expressed as an atomic

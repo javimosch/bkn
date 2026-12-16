@@ -25,7 +25,7 @@ a sandboxed script runtime as the extension point instead of Go hooks. If a
 human is going to click through your data, PocketBase is the better tool.
 
 ```sh
-go build -o bin/bkn .
+go build -o bin/bkn .   # ~18-37s cold (pure-Go SQLite), ~28 MB; see AGENTS.md "Build cost and caching"
 
 bkn guide                 # the mental model, embedded in the binary
 bkn help-json             # machine-readable command catalog

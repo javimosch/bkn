@@ -260,3 +260,27 @@ BKN_S3_TEST_ENDPOINT=http://127.0.0.1:9123 go test ./internal/files/
 go test ./...
 CGO_ENABLED=0 go build -ldflags "-s -w -X main.Version=$(git describe --tags --always)" -o bin/bkn .
 ```
+
+### Build cost and caching
+
+bkn is pure Go (CGO-free SQLite via `modernc.org/sqlite`), so the build needs no
+C toolchain, but compiling that dependency dominates a cold build.
+
+| Build | Time | Binary |
+|---|---|---|
+| Cold (empty `GOCACHE`) | ~18s wall here (go1.26, multi-core, module cache already populated); ~37s reported in issue #19 on another machine | ~28 MB (static) |
+| Warm (cache populated, no changes) | ~0.2s | same |
+
+The 37s figure is from the issue; the 18s, 0.2s and 28 MB figures were measured
+with a temporary `GOCACHE`. Timings vary with core count and exclude downloading
+modules. Binary size was measured without `-s -w`; stripping reduces it.
+
+For ephemeral sandboxes and CI that rebuild from scratch, avoid paying the cold
+build each time:
+
+- Reuse the Go build cache (`go env GOCACHE`, usually `~/.cache/go-build`) and
+  module cache (`go env GOMODCACHE`) between runs, e.g. a CI cache keyed on `go.sum`.
+- In Docker, copy `go.mod`/`go.sum` and run `go mod download` in an earlier layer,
+  and build once per image rather than per container.
+- Or build once and ship the resulting `bin/bkn` binary instead of building in
+  every sandbox.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"time"
 
 	"github.com/javimosch/bkn/internal/out"
@@ -30,6 +31,9 @@ func cmdLock(args []string) {
 		pos := parseFlags(fs, rest)
 		need(pos, 1, "bkn lock acquire <key> [--ttl 15m]")
 		lock, err := locks.Acquire(pos[0], *ttl)
+		if err == store.ErrInvalidTTL {
+			out.Fail(out.InvalidValue, "invalid_ttl", fmt.Sprintf("--ttl %s: %s", *ttl, err), "bkn lock acquire <key> --ttl 15m")
+		}
 		if err == store.ErrLockHeld {
 			out.Fail(out.Conflict, "lock_held", err.Error(), "bkn lock list")
 		}
@@ -54,6 +58,19 @@ func cmdLock(args []string) {
 		}
 		if err != nil {
 			out.Fail(out.InternalError, "lock_error", err.Error())
+		}
+		if !released && !*force {
+			// Nothing was deleted: either the lock is gone (idempotent, fine) or
+			// someone else holds it, which must not look like success.
+			holder, herr := locks.Holder(pos[0])
+			if herr != nil {
+				out.Fail(out.InternalError, "lock_error", herr.Error())
+			}
+			if holder != "" {
+				out.Fail(out.Conflict, "lock_not_owned",
+					fmt.Sprintf("lock %q is held by a different owner than %q; nothing was released", pos[0], pos[1]),
+					"bkn lock list", "bkn lock release "+pos[0]+" --force")
+			}
 		}
 		out.Data(map[string]any{"released": released, "key": pos[0]})
 

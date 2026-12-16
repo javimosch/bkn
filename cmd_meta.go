@@ -237,6 +237,7 @@ func printHelp() {
 
   lock    expiring leases for work that must not overlap
     bkn lock list | acquire <key> --ttl 15m | release <key> <owner>
+    --ttl must be > 0 (else 85 invalid_ttl); release by a non-holder is 95 lock_not_owned (--force overrides)
 
   events  append-only log: errors, audit trails, counters
     bkn events emit <stream> <type> [--level L] [--subject S] [--data <json>]

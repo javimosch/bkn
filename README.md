@@ -559,6 +559,13 @@ if (!lock) return { skipped: "already running" };
 try { /* … */ } finally { bkn.lock.release(lock.key, lock.owner); }
 ```
 
+A non-positive TTL is rejected (CLI: exit 85 `invalid_ttl`; script: throws), never
+silently defaulted. `bkn lock release <key> <owner>` by someone who does not hold
+the lock fails with exit 95 `lock_not_owned` and releases nothing (`--force` is the
+explicit override); releasing a lock that no longer exists stays `ok:true,
+released:false`. In scripts `bkn.lock.release` keeps returning a boolean. There are
+no HTTP lock routes.
+
 Acquisition is a single conditional statement, so a read-then-write race cannot
 produce two holders; there is a test that runs 24 goroutines at one key and
 asserts exactly one wins.

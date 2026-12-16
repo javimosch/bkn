@@ -1,6 +1,7 @@
 package script_test
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -101,5 +102,23 @@ func TestFetchResponseEncodingIsExplicit(t *testing.T) {
 		if v != "function" {
 			t.Errorf("%s = %v, want a function", key, v)
 		}
+	}
+}
+
+func TestScriptLockTTLAndWrongOwner(t *testing.T) {
+	_, runner, _ := setup(t)
+	res := run(t, runner, `
+		function main() {
+			let err = "";
+			try { bkn.lock.acquire("k", 0); } catch (e) { err = String(e); }
+			const l = bkn.lock.acquire("k", 60);
+			return { err: err, wrong: bkn.lock.release("k", "nope"), right: bkn.lock.release("k", l.owner) };
+		}`, nil)
+	if !res.OK {
+		t.Fatalf("run failed: %s", res.Run.Error)
+	}
+	got := res.Value.(map[string]any)
+	if !strings.Contains(got["err"].(string), "ttl") || got["wrong"] != false || got["right"] != true {
+		t.Errorf("got %v", got)
 	}
 }

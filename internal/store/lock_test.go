@@ -181,3 +181,25 @@ func TestPutIfAbsent(t *testing.T) {
 		t.Errorf("%d concurrent writers created the same id, want 1", wins)
 	}
 }
+
+func TestLockRejectsNonPositiveTTLAndReportsHolder(t *testing.T) {
+	l := newLocks(t)
+	for _, ttl := range []time.Duration{0, -5 * time.Second} {
+		if _, err := l.Acquire("k", ttl); err != store.ErrInvalidTTL {
+			t.Errorf("Acquire ttl=%v = %v, want ErrInvalidTTL", ttl, err)
+		}
+		if _, err := l.Renew("k", "o", ttl); err != store.ErrInvalidTTL {
+			t.Errorf("Renew ttl=%v = %v, want ErrInvalidTTL", ttl, err)
+		}
+	}
+	if h, _ := l.Holder("k"); h != "" {
+		t.Errorf("Holder of unheld key = %q", h)
+	}
+	held, _ := l.Acquire("k", time.Minute)
+	if h, _ := l.Holder("k"); h != held.Owner {
+		t.Errorf("Holder = %q, want %q", h, held.Owner)
+	}
+	if ok, _ := l.Release("k", "wrong"); ok {
+		t.Error("wrong owner released the lock")
+	}
+}

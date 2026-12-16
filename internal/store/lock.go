@@ -9,6 +9,9 @@ import (
 // ErrLockHeld means somebody else holds the lock and it has not expired.
 var ErrLockHeld = errors.New("lock is held by another owner")
 
+// ErrInvalidTTL means the requested lease length was zero or negative.
+var ErrInvalidTTL = errors.New("ttl must be greater than zero")
+
 // Lock is a held mutual-exclusion lease.
 type Lock struct {
 	Key        string `json:"key"`
@@ -35,7 +38,7 @@ func NewLocks(db *sql.DB) *Locks { return &Locks{db: db} }
 // callers both observe an expired lock and both claim it.
 func (l *Locks) Acquire(key string, ttl time.Duration) (Lock, error) {
 	if ttl <= 0 {
-		ttl = time.Minute
+		return Lock{}, ErrInvalidTTL
 	}
 	now := time.Now().UTC()
 	lock := Lock{
@@ -77,7 +80,7 @@ func (l *Locks) Release(key, owner string) (bool, error) {
 // otherwise let it lapse mid-run.
 func (l *Locks) Renew(key, owner string, ttl time.Duration) (bool, error) {
 	if ttl <= 0 {
-		ttl = time.Minute
+		return false, ErrInvalidTTL
 	}
 	res, err := l.db.Exec(`
 		UPDATE locks SET expires_at = ? WHERE key = ? AND owner = ? AND expires_at > ?`,
@@ -118,4 +121,15 @@ func (l *Locks) ForceRelease(key string) (bool, error) {
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+// Holder returns the current owner of key, or "" when nothing holds it. It lets
+// a caller tell "not held" from "held by someone else" after Release says false.
+func (l *Locks) Holder(key string) (string, error) {
+	var owner string
+	err := l.db.QueryRow(`SELECT owner FROM locks WHERE key = ?`, key).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return owner, err
 }

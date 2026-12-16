@@ -262,15 +262,12 @@ func (r *Runner) newHost(vm *goja.Runtime, s Script, logs *strings.Builder) map[
 
 	lockAPI := map[string]any{
 		"acquire": func(key string, ttlSeconds int) any {
-			if ttlSeconds <= 0 {
-				ttlSeconds = 60
-			}
 			lock, err := r.locks.Acquire(key, time.Duration(ttlSeconds)*time.Second)
 			if errors.Is(err, store.ErrLockHeld) {
 				return nil // somebody else has it; the caller decides what that means
 			}
 			if err != nil {
-				throw(err)
+				throw(err) // includes store.ErrInvalidTTL for ttlSeconds <= 0
 			}
 			return lock
 		},

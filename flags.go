@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"io"
 	"strings"
 
 	"github.com/javimosch/bkn/internal/out"
@@ -56,6 +57,10 @@ func parseFlags(fs *flag.FlagSet, args []string) []string {
 		}
 	}
 
+	// Flag-parse failures must use the JSON error envelope, not the stdlib's
+	// plain-text usage dump and exit 2, whatever handling the caller picked.
+	fs.Init(fs.Name(), flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(flagArgs); err != nil {
 		out.Fail(out.InvalidArguments, "invalid_arguments", err.Error())
 	}

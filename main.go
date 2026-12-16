@@ -167,6 +167,11 @@ func failStore(err error) {
 			"bkn store get <ns/coll> <id>")
 	case errors.Is(err, store.ErrConcurrent):
 		out.Fail(out.Conflict, "concurrent_update", err.Error())
+	case errors.As(err, new(*store.MixedOperatorError)):
+		var me *store.MixedOperatorError
+		errors.As(err, &me)
+		out.Fail(out.InvalidValue, "invalid_operator", err.Error(),
+			"bkn store patch <ns/coll> <id> --data '"+me.Suggestion()+"'")
 	case errors.Is(err, store.ErrBadOperator):
 		out.Fail(out.InvalidValue, "invalid_operator", err.Error(),
 			"valid operators: "+strings.Join(store.Operators(), ", "))

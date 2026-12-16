@@ -58,3 +58,41 @@ func TestStoreListLimitAndOrderByCLI(t *testing.T) {
 		t.Errorf("--order-by=nosuch = exit %d %v", code, m)
 	}
 }
+
+func TestStorePatchMixedOperatorCLI(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bkn")
+	if b, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, b)
+	}
+	run := func(args ...string) (int, string) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(cmd.Environ(), "BKN_DATA="+filepath.Join(dir, "bkn.db"), "HOME="+dir)
+		b, err := cmd.CombinedOutput()
+		code := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return code, string(b)
+	}
+	run("store", "create", "t/c")
+	run("store", "put", "t/c", "--id", "a", "--data", `{"count":10}`)
+	for _, d := range []string{`{"count":{"$inc":1,"note":"hi"}}`, `{"count":{"$inc":1,"$set":5}}`, `{"count":{"$push":1,"$inc":1}}`} {
+		code, o := run("store", "patch", "t/c", "a", "--data", d)
+		if code != 85 || !strings.Contains(o, "invalid_operator") || !strings.Contains(o, "$inc") {
+			t.Errorf("%s = exit %d %s, want 85 invalid_operator", d, code, o)
+		}
+	}
+	if code, o := run("store", "patch", "t/c", "a", "--data", `{"meta":{"$ref":"x","n":1}}`); code != 0 {
+		t.Errorf("plain nested $ key rejected: %d %s", code, o)
+	}
+	if code, o := run("store", "get", "t/c", "a"); code != 0 || !strings.Contains(o, `"count":10`) {
+		t.Errorf("count changed: %d %s", code, o)
+	}
+	if code, _ := run("store", "patch", "--help"); code != 0 {
+		t.Errorf("patch --help exit %d", code)
+	}
+}

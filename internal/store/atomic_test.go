@@ -304,3 +304,37 @@ func TestIncOverflowIsItsOwnError(t *testing.T) {
 		t.Error("overflow must not report as a bad document")
 	}
 }
+
+// An operator object with extra keys must fail typed and never be stored as a
+// literal, while plain objects (even with nested $ keys) remain plain values.
+func TestMixedOperatorObjectRejected(t *testing.T) {
+	st, ref, id := patchSetup(t)
+	bad := []map[string]any{
+		{"$inc": 1.0, "note": "hi"},
+		{"$inc": 1.0, "$set": 5.0},
+		{"$push": 1.0, "$inc": 1.0},
+		{"$set": 1.0, "$unset": 2.0},
+	}
+	for _, v := range bad {
+		_, err := st.Patch(ref, id, map[string]any{"count": v})
+		var me *store.MixedOperatorError
+		if !errors.Is(err, store.ErrBadOperator) || !errors.As(err, &me) || me.Field != "count" || len(me.Keys) != 2 {
+			t.Fatalf("%v: err = %v, want MixedOperatorError", v, err)
+		}
+	}
+	rec, err := st.Get(ref, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := rec["count"].(map[string]any); ok {
+		t.Fatalf("count stored literally: %v", m)
+	}
+	for _, v := range []any{
+		map[string]any{"meta": map[string]any{"$ref": "x"}, "n": 1.0},
+		map[string]any{"a": map[string]any{"$inc": 1.0, "b": 2.0}, "z": 1.0},
+	} {
+		if _, err := st.Patch(ref, id, map[string]any{"plain": v}); err != nil {
+			t.Errorf("plain nested %v rejected: %v", v, err)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 )
 
@@ -67,6 +68,69 @@ func checkPatchKeys(fields map[string]any) error {
 	for k, v := range fields {
 		if strings.HasPrefix(k, "$") {
 			return &TopLevelOperatorError{Key: k, Operand: v}
+		}
+	}
+	return nil
+}
+
+// MixedOperatorError reports a patch value that looks like an operator object
+// but is not exactly one operator: {"count":{"$inc":1,"note":"hi"}} or
+// {"count":{"$inc":1,"$set":5}}. Storing it literally would silently skip the
+// update and corrupt the field's type, so it is rejected instead.
+type MixedOperatorError struct {
+	Field string
+	Keys  []string // all keys of the offending object, sorted
+}
+
+func (e *MixedOperatorError) Error() string {
+	return fmt.Sprintf("field %q: an operator object must have exactly one key, got %s (known operators: %s)",
+		e.Field, strings.Join(e.Keys, ", "), strings.Join(Operators(), ", "))
+}
+
+func (e *MixedOperatorError) Is(target error) bool {
+	return target == ErrBadOperator || target == ErrBadPatch
+}
+
+// Suggestion shows the single-operator shape, using the first known operator
+// among the offending keys. Separate operators belong in separate patches.
+func (e *MixedOperatorError) Suggestion() string {
+	op := "$inc"
+	for _, k := range e.Keys {
+		if _, ok := operators[k]; ok {
+			op = k
+			break
+		}
+	}
+	field, _ := json.Marshal(e.Field)
+	return fmt.Sprintf(`{%s:{%q:<operand>}}`, field, op)
+}
+
+// checkOperatorObjects rejects, at the top level of each patch field, an
+// object with more than one key that is an operator expression gone wrong: it
+// contains a known operator, or every key is $-prefixed. Plain objects (no
+// known operator, at least one ordinary key) stay plain values, so nested data
+// that merely contains a "$" key keeps working. Single-key objects are left to
+// asOperator/applyOperator.
+func checkOperatorObjects(fields map[string]any) error {
+	for f, v := range fields {
+		m, ok := v.(map[string]any)
+		if !ok || len(m) < 2 {
+			continue
+		}
+		known, allDollar := false, true
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+			if _, ok := operators[k]; ok {
+				known = true
+			}
+			if !strings.HasPrefix(k, "$") {
+				allDollar = false
+			}
+		}
+		if known || allDollar {
+			sort.Strings(keys)
+			return &MixedOperatorError{Field: f, Keys: keys}
 		}
 	}
 	return nil

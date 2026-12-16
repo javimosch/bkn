@@ -159,9 +159,28 @@ func isOurDaemon(pid, port int) bool {
 	if err != nil {
 		return true // no /proc: cannot verify, assume the record is right
 	}
-	cmd := strings.ReplaceAll(string(b), "\x00", " ")
-	return strings.Contains(cmd, "bkn") && strings.Contains(cmd, " serve ") &&
-		strings.Contains(cmd, " "+strconv.Itoa(port))
+	return argvIsDaemon(strings.Split(strings.TrimRight(string(b), "\x00"), "\x00"), port)
+}
+
+// argvIsDaemon matches a `bkn serve` argv on exactly this port, as tokens, so
+// 4795 never matches 47951 and `--port=N` works.
+func argvIsDaemon(argv []string, port int) bool {
+	ps := strconv.Itoa(port)
+	if len(argv) == 0 || !strings.Contains(filepath.Base(argv[0]), "bkn") {
+		return false
+	}
+	serve, portOK := false, false
+	for i, a := range argv[1:] {
+		switch {
+		case a == "serve":
+			serve = true
+		case a == "--port" && i+2 < len(argv) && argv[i+2] == ps:
+			portOK = true
+		case a == "--port="+ps:
+			portOK = true
+		}
+	}
+	return serve && portOK
 }
 
 // Stop asks a managed daemon to exit. Stopping a stopped daemon is a success
@@ -177,6 +196,7 @@ func Stop(host string, port int) (bool, error) {
 		if managed {
 			_ = os.Remove(recordPath(port)) // stale: the process is gone
 		}
+		_ = os.Remove(server.TokenPath(port)) // stale token of a dead server
 		return false, nil
 	}
 	if !managed || rec.PID != st.PID {

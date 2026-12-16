@@ -203,7 +203,7 @@ func TestHealthReportsAnUnreachableDatastore(t *testing.T) {
 func TestTokenPathFollowsTheToolHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BKN_HOME", home)
-	if got := TokenPath(); got != filepath.Join(home, "shutdown.token") {
-		t.Errorf("TokenPath() = %q, want it inside BKN_HOME", got)
+	if got := TokenPath(8080); got != filepath.Join(home, "shutdown-8080.token") {
+		t.Errorf("TokenPath(8080) = %q, want it inside BKN_HOME", got)
 	}
 }

@@ -73,8 +73,23 @@ func IsLoopback(host string) bool {
 // it. It resolves through the tool's home directory rather than hardcoding
 // ~/.bkn, so a deployment that relocates BKN_HOME does not scatter one file
 // outside it.
-func TokenPath() string {
-	return filepath.Join(update.Home(), "shutdown.token")
+func TokenPath(port int) string {
+	return filepath.Join(update.Home(), "shutdown-"+strconv.Itoa(port)+".token")
+}
+
+// writeToken stores the shutdown token for this port (dir 0700, file 0600).
+// It runs only after the listen succeeded, so a second serve that loses the
+// port race cannot clobber the token of the daemon that owns it.
+func (s *Server) writeToken() error {
+	p := TokenPath(s.cfg.Port)
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(s.token), 0o600)
 }
 
 // New builds a Server, enforcing the bind-safety rules before anything listens.
@@ -100,13 +115,6 @@ func New(cfg Config, st *store.Store, k *kv.KV, reg *script.Registry, runner *sc
 		return nil, err
 	}
 	s.token = hex.EncodeToString(buf)
-	p := TokenPath()
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(p, []byte(s.token), 0o600); err != nil {
-		return nil, err
-	}
 	return s, nil
 }
 
@@ -682,6 +690,16 @@ func (s *Server) ListenAndServe() error {
 	if err != nil {
 		return err
 	}
+	if err := s.writeToken(); err != nil {
+		ln.Close()
+		return err
+	}
+	defer func() {
+		// Remove only our own token; never a successor's.
+		if b, err := os.ReadFile(TokenPath(s.cfg.Port)); err == nil && string(b) == s.token {
+			_ = os.Remove(TokenPath(s.cfg.Port))
+		}
+	}()
 	// cli-daemon-spec §1: one confirmation line on stderr, flushed before the
 	// accept loop, so a scripted "launch then poll" has something to wait on.
 	fmt.Fprintf(os.Stderr, "[serve] listening on http://%s\n", addr)
@@ -693,7 +711,7 @@ func (s *Server) ListenAndServe() error {
 			"set BKN_ADMIN_TOKEN before putting this behind one.\n")
 	}
 	if s.token != "" {
-		fmt.Fprintf(os.Stderr, "[serve] shutdown token at %s\n", TokenPath())
+		fmt.Fprintf(os.Stderr, "[serve] shutdown token at %s\n", TokenPath(s.cfg.Port))
 	}
 	// The scheduler lives for as long as the listener does. Cron jobs fire
 	// only while a daemon is running; `bkn cron tick` covers the case where

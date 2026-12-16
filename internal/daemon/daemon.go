@@ -148,9 +148,20 @@ func readRecord(port int) (record, bool) {
 	return r, true
 }
 
-func pidAlive(pid int) bool {
+// isOurDaemon reports whether pid is a live `bkn serve` on this port. A pid
+// that is gone, foreign (EPERM) or reused by an unrelated process is not.
+func isOurDaemon(pid, port int) bool {
 	p, err := os.FindProcess(pid)
-	return err == nil && p.Signal(syscall.Signal(0)) == nil
+	if err != nil || p.Signal(syscall.Signal(0)) != nil {
+		return false // dead, or EPERM: alive but not ours
+	}
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	if err != nil {
+		return true // no /proc: cannot verify, assume the record is right
+	}
+	cmd := strings.ReplaceAll(string(b), "\x00", " ")
+	return strings.Contains(cmd, "bkn") && strings.Contains(cmd, " serve ") &&
+		strings.Contains(cmd, " "+strconv.Itoa(port))
 }
 
 // Stop asks a managed daemon to exit. Stopping a stopped daemon is a success
@@ -160,7 +171,7 @@ func Stop(host string, port int) (bool, error) {
 	st := Probe(host, port)
 	rec, managed := readRecord(port)
 	if !st.Running {
-		if managed && pidAlive(rec.PID) {
+		if managed && isOurDaemon(rec.PID, port) {
 			return false, ErrHung
 		}
 		if managed {
@@ -175,9 +186,9 @@ func Stop(host string, port int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	tok, err := os.ReadFile(server.TokenPath())
+	tok, err := os.ReadFile(server.TokenPath(port))
 	if err != nil || strings.TrimSpace(string(tok)) == "" {
-		return false, fmt.Errorf("shutdown needs the token at %s: %v", server.TokenPath(), err)
+		return false, fmt.Errorf("shutdown needs the token at %s: %v", server.TokenPath(port), err)
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
 	client := &http.Client{Timeout: 3 * time.Second}

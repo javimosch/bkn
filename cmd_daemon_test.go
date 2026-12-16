@@ -129,7 +129,7 @@ func TestShutdownRequiresToken(t *testing.T) {
 	if !e.healthy() {
 		t.Fatal("server stopped after rejected shutdown")
 	}
-	tok, err := os.ReadFile(filepath.Join(e.home, "shutdown.token"))
+	tok, err := os.ReadFile(filepath.Join(e.home, "shutdown-"+strconv.Itoa(e.port)+".token"))
 	if err != nil || len(tok) == 0 {
 		t.Fatalf("token not written: %v", err)
 	}
@@ -228,5 +228,69 @@ func TestDaemonStopHungExits110(t *testing.T) {
 	_ = syscall.Kill(pid, syscall.SIGCONT)
 	if code, out = e.run("daemon", "stop", "--port", p); code != 0 {
 		t.Fatalf("stop after resume = %d %s", code, out)
+	}
+}
+
+func freePort(t *testing.T) int {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func TestTwoDaemonsAndPlainServeKeepSeparateTokens(t *testing.T) {
+	e := newDaemonEnv(t)
+	pa, pb, pc := strconv.Itoa(e.port), strconv.Itoa(freePort(t)), strconv.Itoa(freePort(t))
+	t.Cleanup(func() { e.run("daemon", "stop", "--port", pa); e.run("daemon", "stop", "--port", pb) })
+	for _, p := range []string{pa, pb} {
+		if code, out := e.run("daemon", "start", "--port", p); code != 0 {
+			t.Fatalf("start %s = %d %s", p, code, out)
+		}
+	}
+	// A plain serve on a third port must not disturb either daemon's token.
+	plain := e.cmd("serve", "--host", "127.0.0.1", "--port", pc)
+	if err := plain.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = plain.Process.Kill(); _, _ = plain.Process.Wait() })
+	time.Sleep(500 * time.Millisecond)
+	// A serve that loses the port race must not clobber the owner's token.
+	if b, err := e.cmd("serve", "--host", "127.0.0.1", "--port", pa).CombinedOutput(); err == nil {
+		t.Fatalf("second serve on a taken port succeeded: %s", b)
+	}
+	for _, p := range []string{pa, pb} {
+		if code, out := e.run("daemon", "stop", "--port", p); code != 0 {
+			t.Fatalf("stop %s = %d %s", p, code, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(e.home, "shutdown-"+pa+".token")); err == nil {
+		t.Error("token file left behind after stop")
+	}
+	if code, out := e.run("daemon", "stop", "--port", pc); code != 110 {
+		t.Fatalf("plain serve stop = %d %s, want 110", code, out)
+	}
+}
+
+func TestStaleRecordWithForeignPidIsNotHung(t *testing.T) {
+	e := newDaemonEnv(t)
+	sleep := exec.Command("sleep", "60")
+	if err := sleep.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sleep.Process.Kill(); _, _ = sleep.Process.Wait() }()
+	p := strconv.Itoa(e.port)
+	rec := filepath.Join(e.home, "daemon-"+p+".json")
+	_ = os.WriteFile(rec, []byte(`{"pid":`+strconv.Itoa(sleep.Process.Pid)+`,"host":"127.0.0.1","port":`+p+`}`), 0o600)
+	code, out := e.run("daemon", "stop", "--port", p)
+	if code != 0 {
+		t.Fatalf("stop with foreign-pid record = %d %s, want 0", code, out)
+	}
+	if _, err := os.Stat(rec); err == nil {
+		t.Error("stale record not removed")
+	}
+	if err := sleep.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatalf("unrelated process was signaled/killed: %v", err)
 	}
 }
